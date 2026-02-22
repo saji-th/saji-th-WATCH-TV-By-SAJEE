@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="referrer" content="no-referrer">
+    <meta name="theme-color" content="#08080f">
+    <title>WATCH TV — Live Stream</title>
+
+    <!-- DNS prefetch & preconnect for faster resource loading -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin>
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+    <link rel="dns-prefetch" href="https://plu002.myluck1.top">
+    <link rel="dns-prefetch" href="https://plu001.myluck1.top">
+
+    <!-- Fonts: only weights we need, with display=swap for non-blocking -->
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700&display=swap" rel="stylesheet">
+
+    <link rel="stylesheet" href="style.css">
+
+    <!-- HLS.js: defer so it doesn't block page render -->
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.light.min.js" defer></script>
+</head>
+
+<body>
+    <!-- Ambient orbs (CSS-only, no JS cost) -->
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+
+    <div class="container">
+
+        <!-- HEADER -->
+        <header>
+            <div class="live-badge">
+                <span class="live-dot"></span>
+                <span>LIVE</span>
+            </div>
+            <h1>WATCH TV</h1>
+            <p class="subtitle">Cricket · Live Stream</p>
+        </header>
+
+        <!-- PLAYER -->
+        <main class="player-container">
+            <div class="video-wrapper" id="video-container">
+                <!-- preload="none" → zero data cost until HLS.js attaches -->
+                <video id="video" controls autoplay playsinline muted preload="none"></video>
+
+                <!-- Network badge (top-left) -->
+                <div class="connection-indicator" id="connection-indicator">
+                    <span id="connection-status">●</span>
+                    <span id="connection-text">Connecting...</span>
+                </div>
+
+                <!-- HLS level picker (top-right) -->
+                <div class="quality-control">
+                    <label>Level</label>
+                    <select id="quality-select">
+                        <option value="-1">Auto</option>
+                    </select>
+                </div>
+            </div>
+
+            <!-- Network type info bar -->
+            <div class="net-info-bar" id="net-info-bar" style="display:none;">
+                <span id="net-type-icon">📶</span>
+                <span id="net-type-text"></span>
+                <span id="net-auto-label" class="net-auto-label"></span>
+            </div>
+
+            <!-- Stream Quality Switcher -->
+            <div class="stream-switcher" id="stream-switcher">
+                <p class="switcher-label">Stream Quality</p>
+                <div class="switcher-pills">
+                    <button class="pill-btn" id="btn-low" onclick="switchStream('low')">
+                        <span class="pill-icon">📶</span>
+                        <span class="pill-title">Low Quality</span>
+                        <span class="pill-sub">Data Saver</span>
+                    </button>
+                    <button class="pill-btn active" id="btn-high" onclick="switchStream('high')">
+                        <span class="pill-icon">🔥</span>
+                        <span class="pill-title">High Quality</span>
+                        <span class="pill-sub">Best Picture</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Status bar -->
+            <div class="info-bar">
+                <p id="status" class="status-message">
+                    <span class="status-icon" id="status-icon">⟳</span>
+                    <span id="status-text">Loading Stream...</span>
+                </p>
+                <p class="stream-instruction">If stream stops, switch quality or refresh</p>
+            </div>
+
+            <!-- Admin -->
+            <button class="admin-toggle-btn" onclick="toggleAdmin()">⚙ Update Link</button>
+            <div id="admin-panel" class="admin-controls" style="display:none;">
+                <p class="admin-label">Paste custom .m3u8 link</p>
+                <div class="admin-input-row">
+                    <input type="text" id="stream-url" class="url-input" placeholder="https://...playlist.m3u8"
+                        autocomplete="off" autocorrect="off" spellcheck="false">
+                    <button onclick="updateStream()" class="btn-update">▶ Play</button>
+                </div>
+            </div>
+
+            <div id="debug-log"></div>
+        </main>
+
+        <footer>
+            <p>© 2026 · Live Stream · Premium Experience · <span class="sajee">Made by SAJEE</span></p>
+        </footer>
+
+    </div>
+
+    <script>
+        // ══════════════════════════════════════════════
+        //  WATCH TV — Slow-Network Optimised Player
+        // ══════════════════════════════════════════════
+
+        // ── Stream URLs ──────────────────────────────
+        var STREAMS = {
+            high: 'https://plu002.myluck1.top:8088/live/webcricn04/playlist.m3u8?vidictid=205064575250&id=114607&pk=8bac91b89ed3e4bd5d82642fe081ab9e60006341761e783429550c8f35c419a4ca4974ca15a4d20b712e1950d0f6ce5970f65d769e80d62d2eec905f9c04220c',
+            low: 'https://plu001.myluck1.top:8088/live/webcricn04/playlist.m3u8?vidictid=205062609884&id=114607&pk=8bac91b89ed3e4bd5d82642fe081ab9e60006341761e783429550c8f35c419a4ca4974ca15a4d20b712e1950d0f6ce5970f65d769e80d62d2eec905f9c04220c'
+        };
+
+        // ── DOM refs ─────────────────────────────────
+        var video = document.getElementById('video');
+        var qualitySelect = document.getElementById('quality-select');
+        var statusIcon = document.getElementById('status-icon');
+        var statusText = document.getElementById('status-text');
+        var urlInput = document.getElementById('stream-url');
+        var connIndicator = document.getElementById('connection-indicator');
+        var connStatus = document.getElementById('connection-status');
+        var connText = document.getElementById('connection-text');
+        var netInfoBar = document.getElementById('net-info-bar');
+        var netTypeIcon = document.getElementById('net-type-icon');
+        var netTypeText = document.getElementById('net-type-text');
+        var netAutoLabel = document.getElementById('net-auto-label');
+
+        // ── State ────────────────────────────────────
+        var hls = null;
+        var retryCount = 0;
+        var maxRetries = 8;
+        var retryTimer = null;
+        var stallTimer = null;   // detects frozen video
+        var lastPlayPos = 0;
+        var bufferingCount = 0;
+        var lastBufTime = 0;
+        var currentMode = localStorage.getItem('streamMode') || 'high';
+        var videoSrc = localStorage.getItem('savedVideoSrc') || STREAMS[currentMode];
+        var effectiveType = 'unknown'; // detected network type
+
+        // ── Hide switcher if both URLs identical ──────
+        if (STREAMS.high === STREAMS.low) {
+            document.getElementById('stream-switcher').style.display = 'none';
+        }
+
+        // ── Network Information API ───────────────────
+        function detectNetwork() {
+            var conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+            if (!conn) return;
+
+            effectiveType = conn.effectiveType || 'unknown'; // '2g','3g','4g','slow-2g'
+            var downlink = conn.downlink || 0;  // Mbps
+
+            var icon, label, autoMsg;
+            if (effectiveType === 'slow-2g' || effectiveType === '2g' || downlink < 0.5) {
+                icon = '🔴'; label = effectiveType.toUpperCase() + ' — Very Slow';
+                autoMsg = 'Auto: Low Quality selected';
+                // Force low quality on 2G
+                if (currentMode === 'high' && !localStorage.getItem('savedVideoSrc')) {
+                    switchStream('low');
+                    return; // switchStream will re-init
+                }
+            } else if (effectiveType === '3g' || downlink < 2) {
+                icon = '🟡'; label = effectiveType.toUpperCase() + ' — Moderate';
+                autoMsg = '';
+            } else {
+                icon = '🟢'; label = effectiveType.toUpperCase() + ' — Fast';
+                autoMsg = '';
+            }
+
+            netTypeIcon.textContent = icon;
+            netTypeText.textContent = label;
+            netAutoLabel.textContent = autoMsg;
+            netInfoBar.style.display = 'flex';
+
+            // Listen for changes (network switches mid-session)
+            conn.addEventListener('change', detectNetwork);
+        }
+
+        // ── Build HLS config tuned for detected network ──
+        function buildHlsConfig(isLow) {
+            var conn = navigator.connection || {};
+            var downlink = conn.downlink || 0;
+            var netType = (conn.effectiveType || '4g');
+            var isSlow = (netType === 'slow-2g' || netType === '2g' || downlink < 0.5);
+            var isMedium = (netType === '3g' || (downlink >= 0.5 && downlink < 2));
+
+            // Buffer: smaller = less wait before first frame; bigger = fewer rebuffers
+            var maxBuf, maxMaxBuf, backBuf, abrEst, fragTO, manifestTO;
+
+            if (isSlow) {
+                maxBuf = 6; maxMaxBuf = 12; backBuf = 3;
+                abrEst = 80000;   // assume 80 kbps
+                fragTO = 30000; manifestTO = 30000;
+            } else if (isMedium || isLow) {
+                maxBuf = 10; maxMaxBuf = 20; backBuf = 5;
+                abrEst = 250000;  // assume 250 kbps
+                fragTO = 25000; manifestTO = 25000;
+            } else {
+                maxBuf = 16; maxMaxBuf = 35; backBuf = 10;
+                abrEst = 600000;  // assume 600 kbps
+                fragTO = 20000; manifestTO = 20000;
+            }
+
+            return {
+                // Always start at LOWEST quality, ramp up fast if bandwidth allows
+                startLevel: 0,
+                autoLevelEnabled: true,
+                autoLevelCapping: -1,
+
+                // Buffer
+                maxBufferLength: maxBuf,
+                maxMaxBufferLength: maxMaxBuf,
+                backBufferLength: backBuf,
+                maxBufferHole: 0.5,       // tolerate small gaps
+                highBufferWatchdogPeriod: 3,
+
+                // Sync — stay closer to live edge
+                liveSyncDurationCount: 2,
+                liveMaxLatencyDurationCount: 6,
+
+                // Worker = offload parse from main thread
+                enableWorker: true,
+                lowLatencyMode: false,
+
+                // ABR — very conservative: don't upgrade quality until bandwidth is proven
+                abrEwmaDefaultEstimate: abrEst,
+                abrBandWidthFactor: 0.80,
+                abrBandWidthUpFactor: 0.45,
+                abrEwmaFastLive: 3,
+                abrEwmaSlowLive: 9,
+
+                // Timeouts
+                fragLoadingTimeOut: fragTO,
+                manifestLoadingTimeOut: manifestTO,
+                levelLoadingTimeOut: fragTO,
+
+                // Retries with delay
+                fragLoadingMaxRetry: 8,
+                manifestLoadingMaxRetry: 5,
+                levelLoadingMaxRetry: 5,
+                fragLoadingRetryDelay: 1000,
+                fragLoadingMaxRetryTimeout: 32000,
+
+                // No credentials needed
+                xhrSetup: function (xhr) { xhr.withCredentials = false; }
+            };
+        }
+
+        // ── Status helpers ────────────────────────────
+        function setStatus(icon, txt, color) {
+            statusIcon.textContent = icon;
+            statusText.textContent = txt;
+            statusIcon.style.color = color || 'rgba(255,255,255,0.4)';
+        }
+
+        function setConn(quality) {
+            var map = {
+                good: { color: '#34d399', label: 'Good', cls: 'conn-good' },
+                medium: { color: '#fbbf24', label: 'Medium', cls: 'conn-medium' },
+                poor: { color: '#f87171', label: 'Weak', cls: 'conn-poor' }
+            };
+            var q = map[quality] || map.medium;
+            connStatus.style.color = q.color;
+            connText.innerText = q.label;
+            connIndicator.className = 'connection-indicator ' + q.cls;
+        }
+
+        function setActivePill(mode) {
+            document.getElementById('btn-low').classList.toggle('active', mode === 'low');
+            document.getElementById('btn-high').classList.toggle('active', mode === 'high');
+        }
+
+        // ── Stall watchdog ────────────────────────────
+        // If video is stuck (playing=true but position not moving), force a reload
+        function startStallWatchdog() {
+            clearInterval(stallTimer);
+            lastPlayPos = video.currentTime;
+            stallTimer = setInterval(function () {
+                if (!video.paused && !video.ended) {
+                    if (Math.abs(video.currentTime - lastPlayPos) < 0.2) {
+                        // Frozen!
+                        setStatus('⟳', 'Stream frozen — recovering...', '#fbbf24');
+                        setConn('poor');
+                        clearInterval(stallTimer);
+                        if (hls) {
+                            hls.stopLoad();
+                            setTimeout(function () { hls.startLoad(-1); }, 1500);
+                        } else {
+                            scheduleRetry(2000);
+                        }
+                    }
+                    lastPlayPos = video.currentTime;
+                }
+            }, 5000); // check every 5 seconds
+        }
+
+        function stopStallWatchdog() {
+            clearInterval(stallTimer);
+        }
+
+        // ── Retry scheduler (exponential backoff + jitter) ──
+        function scheduleRetry(fixedDelay) {
+            clearTimeout(retryTimer);
+            var delay = fixedDelay !== undefined
+                ? fixedDelay
+                : Math.min(1500 * Math.pow(1.8, retryCount), 30000) + Math.random() * 1000;
+            retryTimer = setTimeout(function () {
+                retryCount++;
+                loadStream(videoSrc);
+            }, delay);
+        }
+
+        // ── Video Events ──────────────────────────────
+        video.addEventListener('waiting', function () {
+            bufferingCount++;
+            var now = Date.now();
+            // If buffering twice within 4 seconds → drop HLS level
+            if (now - lastBufTime < 4000 && hls && hls.currentLevel > 0) {
+                hls.currentLevel = Math.max(0, hls.currentLevel - 1);
+                setConn('poor');
+            }
+            lastBufTime = now;
+            setStatus('⟳', bufferingCount > 3 ? 'Slow network — loading...' : 'Buffering...');
+        });
+
+        video.addEventListener('playing', function () {
+            setStatus('●', 'LIVE', '#34d399');
+            clearTimeout(retryTimer);
+            retryCount = 0;
+            bufferingCount = 0;
+            setConn('good');
+            startStallWatchdog();
+        });
+
+        video.addEventListener('pause', stopStallWatchdog);
+        video.addEventListener('ended', stopStallWatchdog);
+
+        video.addEventListener('stalled', function () {
+            setStatus('⟳', 'Reconnecting...', '#fbbf24');
+            setConn('poor');
+            if (retryCount < maxRetries) scheduleRetry(3000);
+        });
+
+        video.addEventListener('error', function () {
+            stopStallWatchdog();
+            if (retryCount < maxRetries) {
+                retryCount++;
+                var delay = Math.min(2000 * retryCount, 20000);
+                setStatus('⚠', 'Retrying in ' + Math.round(delay / 1000) + 's... (' + retryCount + '/' + maxRetries + ')', '#fbbf24');
+                scheduleRetry(delay);
+            } else {
+                setStatus('✕', 'Stream unavailable. Switch quality or refresh page.', '#f87171');
+                setConn('poor');
+            }
+        });
+
+        // ── Load Stream ───────────────────────────────
+        function loadStream(url) {
+            clearTimeout(retryTimer);
+            stopStallWatchdog();
+            if (hls) { hls.destroy(); hls = null; }
+
+            setStatus('⟳', 'Connecting...');
+            setConn('medium');
+
+            var isLow = (url === STREAMS.low);
+
+            // ── HLS.js path ──
+            if (typeof Hls !== 'undefined' && Hls.isSupported()) {
+                var cfg = buildHlsConfig(isLow);
+                hls = new Hls(cfg);
+                hls.loadSource(url);
+                hls.attachMedia(video);
+
+                hls.on(Hls.Events.MANIFEST_PARSED, function (e, data) {
+                    video.play().catch(function () { setStatus('▶', 'Tap to Play', '#fff'); });
+                    setStatus('●', 'LIVE', '#34d399');
+                    setConn('good');
+                    retryCount = 0;
+
+                    // Populate level selector
+                    qualitySelect.innerHTML = '';
+                    var auto = document.createElement('option');
+                    auto.value = -1; auto.text = 'Auto'; auto.selected = true;
+                    qualitySelect.appendChild(auto);
+                    hls.levels.forEach(function (lvl, i) {
+                        var o = document.createElement('option');
+                        o.value = i;
+                        var h = lvl.height || '?';
+                        o.text = h + 'p' + (h >= 720 ? ' HD' : '');
+                        qualitySelect.appendChild(o);
+                    });
+                });
+
+                hls.on(Hls.Events.ERROR, function (e, data) {
+                    if (!data.fatal) return; // non-fatal: hls.js handles internally
+                    setConn('poor');
+                    switch (data.type) {
+                        case Hls.ErrorTypes.NETWORK_ERROR:
+                            // Network blip — try to recover with startLoad first
+                            setStatus('⟳', 'Network error — recovering...', '#fbbf24');
+                            try { hls.startLoad(); } catch (ex) { }
+                            if (retryCount < maxRetries) scheduleRetry();
+                            break;
+                        case Hls.ErrorTypes.MEDIA_ERROR:
+                            setStatus('⟳', 'Media error — recovering...', '#fbbf24');
+                            try { hls.recoverMediaError(); } catch (ex) { }
+                            break;
+                        default:
+                            setStatus('⟳', 'Error — restarting...', '#fbbf24');
+                            hls.destroy(); hls = null;
+                            if (retryCount < maxRetries) scheduleRetry();
+                    }
+                });
+
+                // Track bandwidth changes → update connection quality indicator
+                hls.on(Hls.Events.FRAG_LOADED, function (e, data) {
+                    var bw = hls.bandwidthEstimate; // bits/sec
+                    if (bw > 1500000) setConn('good');
+                    else if (bw > 400000) setConn('medium');
+                    else setConn('poor');
+                });
+
+                // ── Native HLS path (Safari / all iOS) ──
+            } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+                video.src = url;
+                video.load();
+                video.addEventListener('canplay', function onCanPlay() {
+                    video.removeEventListener('canplay', onCanPlay);
+                    video.play().catch(function () { setStatus('▶', 'Tap to Play', '#fff'); });
+                    setStatus('●', 'LIVE', '#34d399');
+                    setConn('good');
+                });
+            } else {
+                setStatus('✕', 'Browser not supported', '#f87171');
+            }
+        }
+
+        // ── Quality pill switch ───────────────────────
+        function switchStream(mode) {
+            currentMode = mode;
+            localStorage.setItem('streamMode', mode);
+            localStorage.removeItem('savedVideoSrc');
+            videoSrc = STREAMS[mode];
+            urlInput.value = videoSrc;
+            retryCount = 0;
+            bufferingCount = 0;
+            setActivePill(mode);
+            loadStream(videoSrc);
+        }
+
+        // ── HLS level selector change ─────────────────
+        qualitySelect.addEventListener('change', function () {
+            if (hls) hls.currentLevel = (this.value == -1) ? -1 : parseInt(this.value);
+        });
+
+        // ── Admin panel ───────────────────────────────
+        function updateStream() {
+            var u = urlInput.value.trim();
+            if (u) {
+                videoSrc = u;
+                localStorage.setItem('savedVideoSrc', u);
+                retryCount = 0;
+                loadStream(videoSrc);
+                toggleAdmin();
+            }
+        }
+
+        function toggleAdmin() {
+            var p = document.getElementById('admin-panel');
+            p.style.display = (p.style.display === 'none') ? 'flex' : 'none';
+        }
+
+        // ── Screen Wake Lock ─────────────────────────
+        var wakeLock = null;
+        if ('wakeLock' in navigator) {
+            video.addEventListener('play', async function () {
+                try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { }
+            });
+            video.addEventListener('pause', function () {
+                if (wakeLock) { wakeLock.release(); wakeLock = null; }
+            });
+            // Re-acquire after tab visibility change
+            document.addEventListener('visibilitychange', async function () {
+                if (document.visibilityState === 'visible' && !video.paused) {
+                    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) { }
+                }
+            });
+        }
+
+        // ── Page Visibility — pause HLS load when tab hidden ──
+        document.addEventListener('visibilitychange', function () {
+            if (document.visibilityState === 'hidden') {
+                if (hls) hls.stopLoad();
+                stopStallWatchdog();
+            } else {
+                if (hls) hls.startLoad(-1);
+                if (!video.paused) startStallWatchdog();
+            }
+        });
+
+        // ── Init ─────────────────────────────────────
+        setActivePill(currentMode);
+        urlInput.value = videoSrc;
+
+        // Wait for HLS.js (deferred) then start
+        function init() {
+            detectNetwork();
+            loadStream(videoSrc);
+        }
+
+        // If Hls already loaded (cached), go immediately; else wait
+        if (typeof Hls !== 'undefined') {
+            init();
+        } else {
+            document.querySelector('script[src*="hls"]').addEventListener('load', init);
+            // Fallback: try after 2s if event missed
+            setTimeout(function () {
+                if (typeof Hls !== 'undefined' && !hls) init();
+            }, 2000);
+        }
+    </script>
+</body>
+
+</html>
